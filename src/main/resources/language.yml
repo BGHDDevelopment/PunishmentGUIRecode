@@ -1,0 +1,7 @@
+PUNISH:
+  USAGE: "&cUse Like: /punish <target>"
+  NAME-ERROR: "&cThat player name is invalid!"
+  COMMAND-CONSOLE: "&cConsole cannot use this command!"
+  RELOAD: "&aPlugin files have been reloaded!"
+  RELOAD-FAILED: "&cReload failed. Previous settings kept. Check the console."
+  MENU-ERROR: "&cThe punishment menu is unavailable. Check the console."

@@ -1,155 +1,130 @@
 package net.bghddevelopment.punishmentgui.menu.handler;
 
-import ca.tweetzy.skulls.Skulls;
-import ca.tweetzy.skulls.api.SkullsAPI;
-import com.cryptomorin.xseries.XEnchantment;
-import com.cryptomorin.xseries.XMaterial;
-import com.cryptomorin.xseries.profiles.builder.XSkull;
-import com.cryptomorin.xseries.profiles.objects.Profileable;
 import lombok.Getter;
-import lombok.Setter;
-import me.arcaniax.hdb.api.HeadDatabaseAPI;
-import net.bghddevelopment.punishmentgui.utils.*;
-import org.bukkit.enchantments.Enchantment;
-import org.bukkit.inventory.ItemFlag;
+import net.bghddevelopment.punishmentgui.utils.Heads;
+import net.bghddevelopment.punishmentgui.utils.MenuItems;
+import com.cryptomorin.xseries.profiles.objects.Profileable;
+import java.util.concurrent.CompletableFuture;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
 
+import java.util.Collections;
 import java.util.List;
-import java.util.UUID;
+import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 
-@Getter
-@Setter
-public class ConfigItem {
+public final class ConfigItem {
+    @Getter private final String path;
+    @Getter private final String submenu;
+    @Getter private final List<String> commands;
+    @Getter private final String message;
+    @Getter private final boolean closeMenu;
+    @Getter private final boolean dynamic;
+    private final String name, owner, provider;
+    private final List<String> lore;
+    private final int amount, model;
+    private final boolean glow, customData;
+    private final ItemStack base;
+    private boolean warned;
 
-    private ConfigFile configuration;
-    private String path;
-
-    private String name;
-    private String action;
-    private List<String> command;
-    private String gadgetName;
-    private String itemKey;
-    private String skullOwner;
-    private XMaterial material;
-    private int durability, slot, amount, customModelData;
-    private List<String> lore;
-    private boolean commandEnabled, closeMenu, headDatabase, skulls, customData;
-    private boolean glow = false;
-    private String message;
-    private boolean messageEnabled;
-
-    public ConfigItem(ConfigFile configuration, String path) {
-        this.configuration = configuration;
-        this.path = path;
-        this.closeMenu = true;
-
-        this.setup();
-    }
-
-    private void setup() {
-        this.name = this.configuration.getString(this.path + ".name");
-        this.material = Utilities.getMaterial(this.configuration.getString(this.path + ".material"));
-        this.durability = this.configuration.getInt(this.path + ".durability");
-        if (this.configuration.contains(this.path + ".head-database")) {
-            this.headDatabase = this.configuration.getBoolean(this.path + ".head-database", false);
-        } else {
-            this.headDatabase = false;
-        }
-        if (this.configuration.contains(this.path + ".skulls")) {
-            this.skulls = this.configuration.getBoolean(this.path + ".skulls", false);
-        } else {
-            this.skulls = false;
-        }
-        if (this.configuration.contains(this.path + ".customData")) {
-            this.customData = this.configuration.getBoolean(this.path + ".customData", false);
-        } else {
-            this.customData = false;
-        }
-        this.skullOwner = this.configuration.getString(this.path + ".skullOwner");
-        this.amount = this.configuration.getInt(this.path + ".amount");
-        this.lore = this.configuration.getStringList(this.path + ".lore");
-        this.slot = this.configuration.getInt(this.path + ".slot") - 1;
-        this.action = this.configuration.getString(this.path + ".action");
-        this.glow = this.configuration.getBoolean(this.path + ".glow");
-        this.command = this.configuration.getStringList(this.path + ".command.execute");
-        this.commandEnabled = this.configuration.getBoolean(this.path + ".command.enabled");
-        this.message = this.configuration.getString(this.path + ".message.text");
-        this.messageEnabled = this.configuration.getBoolean(this.path + ".message.enabled");
-        this.customModelData = this.configuration.getInt(this.path + ".customModelData");
-
-        if (this.configuration.contains(this.path + ".close-inventory")) {
-            this.closeMenu = this.configuration.getBoolean(this.path + ".close-inventory", true);
-        } else {
-            this.closeMenu = true;
-        }
-    }
-
-    public ItemStack toItemStack() {
-        ItemBuilder item;
-        if (headDatabase) {
-            HeadDatabaseAPI api = new HeadDatabaseAPI();
-            item = new ItemBuilder(api.getItemHead(this.skullOwner));
-        } else if (skulls) {
-            SkullsAPI api = Skulls.getAPI();
-            ItemStack itemStack = api.getSkullItem(Integer.parseInt(this.skullOwner));
-            item = new ItemBuilder(itemStack);
-        } else if (customData) {
-            item = new ItemBuilder(this.material.parseMaterial(), amount);
-            if (VersionCheck.isOnePointFourteenPlus()) {
-                item.setCustomModelData(this.customModelData);
-            } else {
-                Utilities.log("&cAn error occurred when trying to set custom model data. Make sure you're only using custom model data when on 1.14+.");
-            }
-            item.setDurability(this.durability);
-            ItemMeta itemMeta = item.toItemStack().getItemMeta();
-            if (itemMeta instanceof SkullMeta) {
-                SkullMeta skullMeta = (SkullMeta) itemMeta;
-                updateSkullMeta(skullMeta, skullOwner);
-                item.toItemStack().setItemMeta(skullMeta);
+    public ConfigItem(ConfigurationSection config) {
+        path = config.getCurrentPath();
+        name = config.getString("name", " ");
+        lore = config.getStringList("lore");
+        owner = config.getString("skullOwner", "");
+        provider = config.getBoolean("head-database") ? "HeadDatabase" : config.getBoolean("skulls") ? "Skulls" : null;
+        amount = CoreHandler.number(config, "amount", 1, 1, 64);
+        int data = CoreHandler.number(config, "durability", 0, 0, Short.MAX_VALUE);
+        model = config.getInt("customModelData");
+        customData = config.getBoolean("customData");
+        glow = config.getBoolean("glow");
+        closeMenu = config.getBoolean("close-inventory", true);
+        String action = config.getString("action", "").trim();
+        submenu = action.regionMatches(true, 0, "{openmenu:", 0, 10) ? CoreHandler.menuName(action) : null;
+        message = config.getBoolean("message.enabled") ? config.getString("message.text", "") : null;
+        if (config.getBoolean("command.enabled")) {
+            String key = "command.execute";
+            List<String> lines = config.isString(key)
+                    ? Collections.singletonList(config.getString(key)) : config.getStringList(key);
+            commands = lines.stream().map(String::trim).filter(line -> !line.isEmpty()).collect(Collectors.toList());
+            if (commands.isEmpty() || commands.stream().anyMatch(line ->
+                    line.replace("[Console]", "").trim().isEmpty() || line.contains("\n") || line.contains("\r"))) {
+                throw new IllegalArgumentException(path + "." + key + " needs a valid command");
             }
         } else {
-            item = new ItemBuilder(this.material.parseMaterial(), amount);
-            item.setDurability(this.durability);
-            ItemMeta itemMeta = item.toItemStack().getItemMeta();
-            if (itemMeta instanceof SkullMeta) {
-                SkullMeta skullMeta = (SkullMeta) itemMeta;
-                updateSkullMeta(skullMeta, skullOwner);
-                item.toItemStack().setItemMeta(skullMeta);
-            }
+            commands = Collections.emptyList();
         }
-        if (glow) {
-            item.addEnchant(XEnchantment.POWER.getEnchant(), 1);
-            ItemMeta itemMeta = item.toItemStack().getItemMeta();
-            itemMeta.addItemFlags(ItemFlag.HIDE_ENCHANTS);
-            itemMeta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
-            item.toItemStack().setItemMeta(itemMeta);
-        }
-        return commonConfig(item).toItemStack();
+        dynamic = changes(name) || changes(owner) || lore.stream().anyMatch(ConfigItem::changes);
+        String material = config.getString("material", provider == null ? "" : "PLAYER_HEAD");
+        ItemStack parsed = MenuItems.resolve(material, data);
+        if (parsed == null) warn("Unsupported material '" + material + "', using REDSTONE_BLOCK");
+        base = parsed == null ? new ItemStack(Material.REDSTONE_BLOCK) : parsed;
     }
 
-    public void updateSkullMeta(SkullMeta skullMeta, String owner) {
-        Profileable profileable;
+    private static boolean changes(String text) {
+        return text.contains("%") || text.contains("{executor}");
+    }
 
+    public ItemStack icon(String id) {
+        ItemStack item = base.clone();
         try {
-            UUID uuid = UUID.fromString(owner);
-            profileable = Profileable.of(uuid);
-        } catch (IllegalArgumentException e) {
-            profileable = Profileable.username(owner);
+            if (provider != null) {
+                ItemStack external = Heads.external(provider, id);
+                if (external != null && MenuItems.usable(external.getType())) item = external.clone();
+                else warn(provider + " unavailable or unknown ID, using configured material");
+            } else if (!id.isEmpty() && item.getItemMeta() instanceof SkullMeta) {
+                item.setItemMeta(Heads.apply((SkullMeta) item.getItemMeta(), id));
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+            warn("Could not load head, using configured material (" + error + ")");
         }
-
-        // Apply the profile to the SkullMeta
-        skullMeta = (SkullMeta) XSkull.of(skullMeta).profile(profileable).apply();
-
-        // Set the modified SkullMeta back to the original object
-        skullMeta.setOwner(owner);
+        item.setAmount(amount);
+        if (glow || customData) {
+            ItemMeta meta = item.getItemMeta();
+            if (meta != null) {
+                try {
+                    if (customData) MenuItems.model(meta, model);
+                    if (glow) MenuItems.glow(meta);
+                    item.setItemMeta(meta);
+                } catch (RuntimeException | LinkageError error) {
+                    warn("Unsupported item metadata (" + error + ")");
+                }
+            }
+        }
+        return item;
     }
 
+    CompletableFuture<Profileable> prepareSkin(String owner, ItemStack icon) {
+        if (provider != null || owner.isEmpty() || !(icon.getItemMeta() instanceof SkullMeta)) return null;
+        try {
+            return Heads.prepareOffline(owner);
+        } catch (RuntimeException | LinkageError ex) {
+            warn("Could not prepare offline skin (" + ex + ")");
+            return null;
+        }
+    }
 
-    private ItemBuilder commonConfig(ItemBuilder item) {
-        item.setName(this.name);
-        item.setLore(this.lore);
+    public String owner(UnaryOperator<String> expand) {
+        return expand.apply(owner).trim();
+    }
+
+    public ItemStack render(ItemStack icon, UnaryOperator<String> expand) {
+        ItemStack item = icon.clone();
+        ItemMeta meta = item.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(expand.apply(name));
+            meta.setLore(lore.stream().map(expand).collect(Collectors.toList()));
+            item.setItemMeta(meta);
+        }
         return item;
+    }
+
+    void warn(String reason) {
+        if (!warned) Bukkit.getLogger().warning("[PunishGUI] " + path + " - " + reason);
+        warned = true;
     }
 }

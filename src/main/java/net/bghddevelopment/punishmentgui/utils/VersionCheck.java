@@ -1,86 +1,64 @@
-/*
- * Copyright (c) 2015-2023. BGHDDevelopment LLC.
- * Contact: ceo@bghddevelopment.com
- * Terms: https://bghddevelopment.com/tos
- * Discord: https://bghddevelopment.com/discord
- */
-
 package net.bghddevelopment.punishmentgui.utils;
 
-import lombok.Getter;
 import org.bukkit.Bukkit;
 
-@Getter
-public class VersionCheck {
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-    private static boolean versionMatches(String... versions) {
-        String serverVersion = Bukkit.getServer().getVersion();
-        String minecraftVersion = serverVersion.substring(serverVersion.indexOf("(MC: ") + 5, serverVersion.indexOf(")"));
-        for (String v : versions) {
-            if (minecraftVersion.contains(v)) {
-                return true;
-            }
+public final class VersionCheck {
+    private static final String NUMBER = "(\\d+)\\.(\\d+)(?:\\.(\\d+))?(-(?:rc|pre|snapshot)-?\\d+)?(?=$|[-+\\s)])";
+    private static final Pattern TAG = Pattern.compile("\\bMC:\\s*" + NUMBER, Pattern.CASE_INSENSITIVE);
+    private static final Pattern API = Pattern.compile("^" + NUMBER, Pattern.CASE_INSENSITIVE);
+    private static final VersionCheck UNKNOWN = new VersionCheck(0, 0, 0, "");
+    private final int major, minor, patch;
+    private final String suffix;
+
+    private VersionCheck(int major, int minor, int patch, String suffix) {
+        this.major = major;
+        this.minor = minor;
+        this.patch = patch;
+        this.suffix = suffix;
+    }
+
+    private static class Server {
+        static final VersionCheck CURRENT = parse(Bukkit.getVersion(), Bukkit.getBukkitVersion());
+    }
+
+    public static VersionCheck current() {
+        return Server.CURRENT;
+    }
+
+    public static VersionCheck parse(String banner, String api) {
+        VersionCheck tagged = read(TAG, banner);
+        return tagged != UNKNOWN ? tagged : read(API, api);
+    }
+
+    private static VersionCheck read(Pattern pattern, String input) {
+        if (input == null) return UNKNOWN;
+        Matcher match = pattern.matcher(input.trim());
+        if (!match.find()) return UNKNOWN;
+        try {
+            return new VersionCheck(Integer.parseInt(match.group(1)), Integer.parseInt(match.group(2)),
+                    match.group(3) == null ? 0 : Integer.parseInt(match.group(3)),
+                    match.group(4) == null ? "" : match.group(4));
+        } catch (NumberFormatException invalid) {
+            return UNKNOWN;
         }
-        return false;
     }
 
-    public static boolean isOnePointEightPlus() {
-        return versionMatches("1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2");
+    public boolean atLeast(int major, int minor, int patch) {
+        if (this.major != major) return this.major > major;
+        if (this.minor != minor) return this.minor > minor;
+        return this.patch >= patch;
     }
 
-    public static boolean isOnePointNinePlus() {
-        return versionMatches("1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2");
+    public boolean supported() {
+        return suffix.isEmpty() && (major == 1 && minor >= 8 && minor <= 21
+                || major == 26 && minor >= 1 && !atLeast(26, 4, 2));
     }
 
-    public static boolean isOnePointTenPlus() {
-        return versionMatches("1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2");
-    }
-
-    public static boolean isOnePointElevenPlus() {
-        return versionMatches("1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2");
-    }
-
-    public static boolean isOnePointTwelvePlus() {
-        return versionMatches("1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2");
-    }
-
-    public static boolean isOnePointThirteenPlus() {
-        return versionMatches("1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2");
-    }
-
-    public static boolean isOnePointFourteenPlus() {
-        return versionMatches("1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2");
-    }
-
-    public static boolean isOnePointFifteenPlus() {
-        return versionMatches("1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2");
-    }
-
-    public static boolean isOnePointSixteenPlus() {
-        return versionMatches("1.16", "1.17", "1.18", "1.19", "1.20", "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2");
-    }
-
-    public static boolean isOnePointSeventeenPlus() {
-        return versionMatches("1.17", "1.18", "1.19", "1.20", "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2");
-    }
-
-    public static boolean isOnePointEighteenPlus() {
-        return versionMatches("1.18", "1.19", "1.20", "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2");
-    }
-
-    public static boolean isOnePointNineteenPlus() {
-        return versionMatches("1.19", "1.20", "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2");
-    }
-
-    public static boolean isOnePointTwentyPointFivePlus() {
-        return versionMatches("1.20.5", "1.20.6", "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2");
-    }
-
-    public static boolean isVersionAvailable() {
-        return versionMatches("1.8", "1.9", "1.10", "1.11", "1.12", "1.13", "1.14", "1.15", "1.16", "1.17", "1.18", "1.19", "1.20", "1.20.5", "1.20.6", "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2");
-    }
-
-    public static boolean isVersionStable() {
-        return versionMatches("1.8", "1.20", "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2");
+    @Override
+    public String toString() {
+        return this == UNKNOWN ? "unknown" : major + "." + minor + "." + patch + suffix;
     }
 }

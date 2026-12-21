@@ -357,7 +357,7 @@ menus:
         amount: 1
         material: "TNT"
         durability: 0
-        slot: 7
+        slot: 8
         message:
           enabled: false
           text: "&eHello &b{player}!"

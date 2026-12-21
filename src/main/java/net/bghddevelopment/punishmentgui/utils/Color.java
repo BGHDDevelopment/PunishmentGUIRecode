@@ -1,6 +1,5 @@
 package net.bghddevelopment.punishmentgui.utils;
 
-import net.bghddevelopment.punishmentgui.PunishGUI;
 import org.bukkit.ChatColor;
 
 import java.util.List;
@@ -8,25 +7,33 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-public class Color {
-    private static final Pattern HEX_PATTERN = Pattern.compile("(&#[0-9a-fA-F]{6})");
+public final class Color {
+    private static final Pattern HEX = Pattern.compile("&#([0-9a-fA-F]{6})");
+
+    private Color() {}
 
     public static String translate(String message) {
-        String hexColored = message;
-
-        if (VersionCheck.isOnePointSixteenPlus()) {
-            Matcher matcher = HEX_PATTERN.matcher(message);
-            StringBuffer sb = new StringBuffer();
+        if (message == null || message.isEmpty()) return "";
+        if (message.contains("&#") && VersionCheck.current().atLeast(1, 16, 0)) {
+            Matcher matcher = HEX.matcher(message);
+            StringBuffer result = new StringBuffer();
             while (matcher.find()) {
-                String hex = matcher.group(1).substring(1);
-                matcher.appendReplacement(sb, net.md_5.bungee.api.ChatColor.of(hex) + "");
+                StringBuilder hex = new StringBuilder("§x");
+                for (char c : matcher.group(1).toCharArray()) hex.append('§').append(c);
+                matcher.appendReplacement(result, hex.toString());
             }
-            matcher.appendTail(sb);
-
-            hexColored = sb.toString();
+            matcher.appendTail(result);
+            message = result.toString();
         }
+        return ChatColor.translateAlternateColorCodes('&', message);
+    }
 
-        return ChatColor.translateAlternateColorCodes('&', hexColored);
+    public static String title(String expanded, VersionCheck version) {
+        String title = translate(expanded);
+        if (version.atLeast(1, 13, 0) || title.length() <= 32) return title;
+        int end = 32;
+        if (title.charAt(end - 1) == '§' || Character.isHighSurrogate(title.charAt(end - 1))) end--;
+        return title.substring(0, end);
     }
 
     public static List<String> translate(List<String> source) {

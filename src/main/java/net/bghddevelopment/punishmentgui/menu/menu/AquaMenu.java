@@ -5,159 +5,99 @@ import lombok.Setter;
 import net.bghddevelopment.punishmentgui.PunishGUI;
 import net.bghddevelopment.punishmentgui.menu.slots.Slot;
 import net.bghddevelopment.punishmentgui.utils.Color;
-import net.bghddevelopment.punishmentgui.utils.Tasks;
 import net.bghddevelopment.punishmentgui.utils.VersionCheck;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.List;
-import java.util.stream.Collectors;
+import org.bukkit.inventory.ItemStack;
 
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 public abstract class AquaMenu {
-    public PunishGUI plugin = PunishGUI.getInstance();
-
-    @Getter
-    private List<Slot> slots = new ArrayList<>();
-    @Setter
-    @Getter
-    private boolean updateInTask = false;
+    protected final PunishGUI plugin = PunishGUI.getInstance();
+    private final Map<Integer, Slot> slots = new LinkedHashMap<>();
+    private Inventory inventory;
+    private boolean pending;
+    @Getter @Setter private boolean updateInTask;
 
     public abstract List<Slot> getSlots(Player player);
-
     public abstract String getName(Player player);
 
-    public void open(Player player) {
-        AquaMenu previous = plugin.getMenuManager().getOpenedMenus().get(player.getUniqueId());
-        if (previous != null) {
-            previous.onClose(player);
-            plugin.getMenuManager().getOpenedMenus().remove(player.getUniqueId());
-        }
-
-        this.slots = this.getSlots(player);
-        String title = this.getName(player);
-
-        if(!VersionCheck.isOnePointThirteenPlus()){
-            if (title.length() > 32) title = title.substring(0, 32);
-        }
-        title = Color.translate(title);
-
-        if (player.getOpenInventory() != null) {
-            player.closeInventory();
-        }
-
-        Inventory inventory = Bukkit.createInventory(player, this.getInventorySize(this.slots), title);
-
-        this.slots.forEach(slot -> {
-            inventory.setItem(slot.getSlot(), slot.getItem(player));
-
+    private int prepare(Player player) {
+        slots.clear();
+        for (Slot slot : getSlots(player)) {
+            slots.put(slot.getSlot(), slot);
             if (slot.getSlots() != null) {
-                Arrays.stream(slot.getSlots()).forEach(extra -> {
-                    inventory.setItem(extra, slot.getItem(player));
-                });
+                for (int index : slot.getSlots()) slots.put(index, slot);
+            }
+        }
+        int max = slots.keySet().stream().mapToInt(Integer::intValue).max().orElse(0);
+        return (max / 9 + 1) * 9;
+    }
+
+    public void open(Player player) {
+        int size = prepare(player);
+        String title = Color.title(getName(player), VersionCheck.current());
+        inventory = Bukkit.createInventory(null, size, title);
+        slots.forEach((index, slot) -> inventory.setItem(index, slot.getItem(player)));
+        if (player.openInventory(inventory) != null && isViewing(player)) {
+            plugin.getMenuManager().opened(player, this);
+            onOpen(player);
+        }
+    }
+
+    public boolean owns(Inventory top) {
+        return inventory != null && inventory.equals(top);
+    }
+
+    public boolean isViewing(Player player) {
+        return inventory != null && inventory.getViewers().contains(player);
+    }
+
+    public void refresh(Player player) {
+        if (!isViewing(player)) {
+            plugin.getMenuManager().closed(player, this);
+            return;
+        }
+        slots.forEach((index, slot) -> {
+            if (slot.dynamic()) {
+                ItemStack item = slot.getItem(player);
+                if (!Objects.equals(inventory.getItem(index), item)) inventory.setItem(index, item);
             }
         });
-
-        plugin.getMenuManager().getOpenedMenus().put(player.getUniqueId(), this);
-        player.openInventory(inventory);
-
-        this.onOpen(player);
+        updateInTask = slots.values().stream().anyMatch(Slot::dynamic);
     }
 
     public void update(Player player) {
-        this.slots = this.getSlots(player);
-        String title = this.getName(player);
-
-        if(!VersionCheck.isOnePointThirteenPlus()){
-            if (title.length() > 32) title = title.substring(0, 32);
+        if (plugin.getMenuManager().current(player) != this || !isViewing(player)) return;
+        if (prepare(player) != inventory.getSize()) {
+            open(player);
+            return;
         }
-        title = Color.translate(title);
+        inventory.clear();
+        slots.forEach((index, slot) -> inventory.setItem(index, slot.getItem(player)));
+    }
 
-        boolean passed = false;
-        Inventory inventory = null;
-        AquaMenu currentlyOpenedMenu = plugin.getMenuManager().getOpenedMenus().get(player.getUniqueId());
-        Inventory current = player.getOpenInventory().getTopInventory();
+    public Slot getSlot(int index) {
+        return slots.get(index);
+    }
 
-        if (currentlyOpenedMenu != null && Color.translate(currentlyOpenedMenu.getName(player))
-                .equals(player.getOpenInventory().getTitle()) && current.getSize() == this.getInventorySize(this.slots)) {
-            inventory = current;
-            passed = true;
-        }
-
-        if (inventory == null) {
-            inventory = Bukkit.createInventory(player, this.getInventorySize(this.slots), title);
-        }
-
-        /**
-         * TemporaryInventory
-         * Used to prevent item flickering because 'inventory' is live player inventory
-         */
-        Inventory temporaryInventory = Bukkit.createInventory(player, inventory.getSize(), title);
-
-        this.slots.forEach(slot -> {
-            temporaryInventory.setItem(slot.getSlot(), slot.getItem(player));
-
-            if (slot.getSlots() != null) {
-                Arrays.stream(slot.getSlots()).forEach(extra -> {
-                    temporaryInventory.setItem(extra, slot.getItem(player));
-                });
+    public void queue(Player player, Runnable click) {
+        if (pending) return;
+        pending = true;
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            try {
+                if (plugin.getMenuManager().current(player) == this && player.isOnline()
+                        && isViewing(player) && player.hasPermission("punish.use")) click.run();
+            } finally {
+                pending = false;
             }
         });
-
-        plugin.getMenuManager().getOpenedMenus().remove(player.getUniqueId());
-        plugin.getMenuManager().getOpenedMenus().put(player.getUniqueId(), this);
-
-        inventory.setContents(temporaryInventory.getContents());
-        if (passed) {
-            player.updateInventory();
-        } else {
-            Inventory finalInventory = inventory;
-            Tasks.run(plugin, () -> player.openInventory(finalInventory));
-        }
-
-        this.onOpen(player);
     }
 
-    private int getInventorySize(List<Slot> slots) {
-        int highest = 0;
-        if (!slots.isEmpty()) {
-            highest = slots.stream().sorted(Comparator.comparingInt(Slot::getSlot).reversed()).map(Slot::getSlot).collect(Collectors.toList()).get(0);
-        }
-        for (Slot slot : slots) {
-            if (slot.getSlots() != null) {
-                for (int i = 0; i < slot.getSlots().length; i++) {
-                    if (slot.getSlots()[i] > highest) {
-                        highest = slot.getSlots()[i];
-                    }
-                }
-            }
-        }
-        return (int) (Math.ceil((highest + 1) / 9D) * 9D);
-    }
-
-    public boolean hasSlot(int value) {
-        return this.slots.stream()
-                .filter(slot -> slot.getSlot() == value || slot.getSlots() != null
-                        && Arrays.stream(slot.getSlots()).anyMatch(i -> i == value))
-                .findFirst().orElse(null) != null;
-    }
-
-    public Slot getSlot(int value) {
-        return this.slots.stream()
-                .filter(slot -> slot.getSlot() == value || slot.getSlots() != null
-                        && Arrays.stream(slot.getSlots()).anyMatch(i -> i == value))
-                .findFirst().orElse(null);
-    }
-
-    public void onOpen(Player player) {
-
-    }
-
-    public void onClose(Player player) {
-        plugin.getMenuManager().getLastOpenedMenus().remove(player.getUniqueId());
-        plugin.getMenuManager().getLastOpenedMenus().put(player.getUniqueId(), this);
-    }
+    public void onOpen(Player player) {}
+    public void onClose(Player player) {}
 }

@@ -1,7 +1,6 @@
 package net.bghddevelopment.punishmentgui.menu.slots;
 
-import net.bghddevelopment.punishmentgui.utils.ItemBuilder;
-import org.bukkit.Material;
+import net.bghddevelopment.punishmentgui.utils.MenuItems;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.inventory.ItemStack;
@@ -24,10 +23,7 @@ public abstract class Slot {
 
             @Override
             public ItemStack getItem(Player player) {
-                if (isGlassAvailable()) {
-                    return new ItemBuilder(Material.valueOf("STAINED_GLASS_PANE")).setDurability(7).toItemStack();
-                }
-                return new ItemBuilder(Material.GRAY_STAINED_GLASS_PANE).setDurability(7).toItemStack();
+                return MenuItems.resolve("GRAY_STAINED_GLASS_PANE", 0);
             }
 
             @Override
@@ -37,15 +33,7 @@ public abstract class Slot {
         };
     }
 
-    private static boolean isGlassAvailable() {
-        Material material;
-        try {
-            material = Material.valueOf("STAINED_GLASS_PANE");
-        } catch (Exception e) {
-            material = null;
-        }
-        return material != null;
-    }
+    public boolean dynamic() { return false; }
 
     public abstract ItemStack getItem(Player player);
 

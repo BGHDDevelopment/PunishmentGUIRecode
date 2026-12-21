@@ -75,7 +75,6 @@ public abstract class SwitchableMenu extends AquaMenu {
 
     public void changePage(Player player, int page) {
         this.page += page;
-        this.getSlots().clear();
         this.update(player);
     }
 

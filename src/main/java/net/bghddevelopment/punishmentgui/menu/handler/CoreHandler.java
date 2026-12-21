@@ -1,86 +1,95 @@
 package net.bghddevelopment.punishmentgui.menu.handler;
 
-
 import lombok.Getter;
-import lombok.Setter;
-import me.clip.placeholderapi.PlaceholderAPI;
 import net.bghddevelopment.punishmentgui.PunishGUI;
-import net.bghddevelopment.punishmentgui.utils.Color;
-import net.bghddevelopment.punishmentgui.utils.Manager;
-import net.bghddevelopment.punishmentgui.utils.Utilities;
 import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.entity.Player;
 
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.Set;
 
-@Getter
-@Setter
-public class CoreHandler extends Manager {
+public final class CoreHandler {
+    private final Map<String, CustomMenu> menus = new HashMap<>();
+    @Getter private final CustomMenu root;
 
-    private Map<String, CustomMenu> customMenuData = new HashMap<>();
-
-
-    public CoreHandler(PunishGUI plugin) {
-        super(plugin);
-    }
-
-    public void setupCustomMenuData() {
-        this.customMenuData.clear();
-
-        ConfigurationSection section = this.plugin.getSettingsFile().getConfigurationSection("menus");
-
-        if (section == null) return;
-
-        section.getKeys(false).forEach(key -> {
-            List<ConfigItem> items = new ArrayList<>();
-
-            ConfigurationSection itemSection = this.plugin.getSettingsFile().getConfigurationSection("menus." + key + ".items");
-
-            if (itemSection != null) {
-                itemSection.getKeys(false).forEach(item -> items.add(new ConfigItem(this.plugin.getSettingsFile(), "menus." + key + ".items." + item)));
+    public CoreHandler(PunishGUI plugin, ConfigurationSection settings, boolean firstLoad) {
+        ConfigurationSection section = required(settings, "menus");
+        for (String key : section.getKeys(false)) {
+            ConfigurationSection menu = required(section, key);
+            String name = menuName(menu.getString("name", key));
+            String title = menu.getString("menu-title");
+            int size = number(menu, "menu-size", -1, 9, 54);
+            if (size % 9 != 0 || title == null) {
+                throw new IllegalArgumentException("menus." + key + " requires a title and 9 to 54 slots in rows of 9");
             }
-
-            String name = this.plugin.getSettingsFile().getString("menus." + key + ".name", "").toLowerCase();
-
-            boolean fill = this.plugin.getSettingsFile().getBoolean("menus." + key + ".fill-menu.enabled", false);
-            ConfigurationSection fillSection = this.plugin.getSettingsFile().getConfigurationSection("menus." + key + ".fill-menu");
-            ConfigItem fillItem = null;
-            if(fillSection != null) {
-                fillItem = new ConfigItem(this.plugin.getSettingsFile(), "menus." + key + ".fill-menu.item");
+            ConfigItem filler = menu.getBoolean("fill-menu.enabled") ? new ConfigItem(required(menu, "fill-menu.item")) : null;
+            Map<Integer, ConfigItem> items = readItems(plugin, menu, size, firstLoad);
+            if (menus.put(name, new CustomMenu(title, size, items, filler)) != null) {
+                throw new IllegalArgumentException("Duplicate menu name " + name);
             }
-
-            this.customMenuData.put(name, new CustomMenu(name,
-                    this.plugin.getSettingsFile().getString("menus." + key + ".menu-title"),
-                    this.plugin.getSettingsFile().getInt("menus." + key + ".menu-size"),
-                    items, fill, fillItem));
-        });
-    }
-
-    public List<String> translate(List<String> source) {
-        return Color.translate(source.stream().map(this::translate).collect(Collectors.toList()));
-    }
-
-    public String translate(String source) {
-        source = source.replace("|", "\u2503");
-        return Color.translate(source);
-    }
-
-    public String translate(Player player, String source) {
-        source = this.translate(source);
-
-        if (this.plugin.getServer().getPluginManager().getPlugin("PlaceholderAPI") != null) {
-            source = PlaceholderAPI.setPlaceholders(player, source);
         }
-
-        return Color.translate(source);
+        root = menus.get(menuName(settings.getString("Command", "")));
+        if (root == null) throw new IllegalArgumentException("Command refers to a missing menu");
+        for (CustomMenu menu : menus.values()) {
+            for (ConfigItem item : menu.getItems().values()) {
+                if (item.getSubmenu() != null && !menus.containsKey(item.getSubmenu())) {
+                    throw new IllegalArgumentException(item.getPath() + ".action refers to missing menu " + item.getSubmenu());
+                }
+            }
+        }
     }
 
-    public List<String> translate(Player player, List<String> source) {
-        return source.stream().map(l -> this.translate(player, l)).map(this::translate).collect(Collectors.toList());
+    public CustomMenu find(String name) {
+        return menus.get(name);
     }
 
+    private static Map<Integer, ConfigItem> readItems(PunishGUI plugin, ConfigurationSection menu, int size, boolean firstLoad) {
+        Map<Integer, ConfigItem> items = new LinkedHashMap<>();
+        Set<Integer> blocked = new HashSet<>();
+        if (!menu.contains("items") && menu.getBoolean("fill-menu.enabled")) return items;
+        ConfigurationSection section = required(menu, "items");
+        for (String key : section.getKeys(false)) {
+            ConfigurationSection config = required(section, key);
+            int index = number(config, "slot", -1, 1, size) - 1;
+            if (blocked.contains(index)) continue;
+            ConfigItem item = new ConfigItem(config);
+            ConfigItem previous = items.put(index, item);
+            if (previous != null) {
+                String conflict = previous.getPath() + " and " + item.getPath() + " both use slot " + (index + 1);
+                if (!firstLoad) throw new IllegalArgumentException(conflict);
+                plugin.getLogger().warning(conflict + ". Disabled this slot until corrected.");
+                items.remove(index);
+                blocked.add(index);
+            }
+        }
+        return items;
+    }
+
+    static String menuName(String value) {
+        String name = value.trim().toLowerCase(Locale.ROOT);
+        if (name.startsWith("{openmenu:") && name.endsWith("}")) name = name.substring(10, name.length() - 1).trim();
+        if (name.isEmpty() || name.contains("{") || name.contains("}")) {
+            throw new IllegalArgumentException("Invalid menu reference '" + value + "'");
+        }
+        return name;
+    }
+
+    static int number(ConfigurationSection section, String key, int fallback, int min, int max) {
+        try {
+            int value = Integer.parseInt(section.getString(key, String.valueOf(fallback)).trim());
+            if (value >= min && value <= max) return value;
+        } catch (NumberFormatException ignored) {
+        }
+        throw new IllegalArgumentException(section.getCurrentPath() + "." + key + " must be " + min + " to " + max);
+    }
+
+    private static ConfigurationSection required(ConfigurationSection parent, String key) {
+        ConfigurationSection result = parent.getConfigurationSection(key);
+        if (result == null) throw new IllegalArgumentException("Missing section " + (parent.getCurrentPath().isEmpty()
+                ? "" : parent.getCurrentPath() + ".") + key);
+        return result;
+    }
 }

@@ -1,0 +1,11 @@
+PunishmentGUI v1.1.14
+
+- Added Minecraft 26.x support.
+- Improved support for legacy items, player heads, glow effects and custom models.
+- Fixed menu titles, hex colors and placeholders on newer versions.
+- Fixed the IP Ban and IP Mute slot conflict in the default configuration.
+- Prevented duplicate clicks and fixed commands targeting a previously selected player.
+- Improved menu refreshes, optional plugin handling and update checks.
+- Failed reloads now keep the last working menus.
+
+Existing configurations are unchanged. If IP Ban and IP Mute share a slot, assign one of them to an unused slot.

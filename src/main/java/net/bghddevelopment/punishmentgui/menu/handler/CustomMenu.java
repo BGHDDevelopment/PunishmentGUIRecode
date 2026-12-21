@@ -1,172 +1,114 @@
 package net.bghddevelopment.punishmentgui.menu.handler;
 
-import lombok.AllArgsConstructor;
+import com.cryptomorin.xseries.profiles.objects.Profileable;
+import net.bghddevelopment.punishmentgui.utils.Heads;
+import java.util.concurrent.CompletableFuture;
 import lombok.Getter;
-import lombok.Setter;
+import lombok.RequiredArgsConstructor;
 import net.bghddevelopment.punishmentgui.menu.menu.AquaMenu;
 import net.bghddevelopment.punishmentgui.menu.slots.Slot;
-import net.bghddevelopment.punishmentgui.utils.Color;
-import net.bghddevelopment.punishmentgui.utils.ItemBuilder;
-import net.bghddevelopment.punishmentgui.utils.Tasks;
-import net.bghddevelopment.punishmentgui.utils.Utilities;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
-import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.UnaryOperator;
 
-@AllArgsConstructor
-@Getter
-@Setter
-public class CustomMenu {
+@RequiredArgsConstructor
+public final class CustomMenu {
+    private final String title;
+    private final int size;
+    @Getter private final Map<Integer, ConfigItem> items;
+    private final ConfigItem filler;
 
-    private String name, title;
-    private int size;
-    private List<ConfigItem> items;
-    private boolean fillMenu;
-    private ConfigItem fillItem;
+    public AquaMenu getMenu(String target) {
+        return new Session(target);
+    }
 
-    public AquaMenu getMenu() {
-        return new AquaMenu() {
+    private final class Session extends AquaMenu {
+        private final String target;
 
-            {
-                setUpdateInTask(true);
+        private Session(String target) {
+            this.target = target;
+            setUpdateInTask(items.values().stream().anyMatch(ConfigItem::isDynamic)
+                    || (filler != null && filler.isDynamic()));
+        }
+
+        private String display(Player player, String text) {
+            return plugin.getPlaceholderAPI().translate(player, text.replace("{player}", target)
+                    .replace("{target}", target).replace("{executor}", player.getDisplayName()));
+        }
+
+        @Override public String getName(Player player) {
+            return display(player, title);
+        }
+
+        @Override public List<Slot> getSlots(Player player) {
+            List<Slot> result = new ArrayList<>();
+            for (int index = 0; index < size; index++) {
+                ConfigItem item = items.getOrDefault(index, filler);
+                if (item != null || index == size - 1) result.add(new MenuSlot(index, item));
+            }
+            return result;
+        }
+
+        @RequiredArgsConstructor
+        private final class MenuSlot extends Slot {
+            @Getter private final int slot;
+            private final ConfigItem item;
+            private String owner;
+            private ItemStack icon;
+            private CompletableFuture<Profileable> skin;
+
+            @Override public boolean dynamic() {
+                return skin != null || (item != null && item.isDynamic());
             }
 
-            @Override
-            public List<Slot> getSlots(Player player) {
-                List<Slot> slots = new ArrayList<>();
-
-                items.forEach(configItem -> slots.add(new Slot() {
-
-                    @Override
-                    public ItemStack getItem(Player player) {
-                        List<String> lore = configItem.getLore();
-                        List<String> lore_new = new ArrayList<>();
-                        String name = configItem.getName();
-
-
-                        configItem.setName(String.valueOf(plugin.getCoreHandler().translate(player, configItem.getName()
-                                .replace("{target}", plugin.getBannedManager().get(player.getUniqueId()))
-                                .replace("{player}", plugin.getBannedManager().get(player.getUniqueId()))
-                                .replace("{executor}", player.getDisplayName()))));
-                        for (String s : lore) {
-                            lore_new.add(plugin.getCoreHandler().translate(player, s.replace("{target}", plugin.getBannedManager().get(player.getUniqueId()))
-                                    .replace("{player}", plugin.getBannedManager().get(player.getUniqueId()))
-                                    .replace("{executor}", player.getDisplayName())));
-                        }
-
-                        ItemStack item = configItem.toItemStack();
-
-                        configItem.setLore(lore_new);
-                        configItem.setName(name);
-
-                        return item;
-                    }
-
-                    @Override
-                    public int getSlot() {
-                        return configItem.getSlot();
-                    }
-
-                    @Override
-                    public void onClick(Player player, int slot, ClickType clickType) {
-                        if (configItem.isCloseMenu()) {
-                            Tasks.run(plugin, player::closeInventory);
-                        }
-                        if (configItem.getAction().toLowerCase().startsWith("{openmenu:") && configItem.getAction().toLowerCase().endsWith("}")) {
-                            String menu = configItem.getAction().replace("{openmenu:", "").replace("}", "").toLowerCase();
-
-                            CustomMenu customMenu = plugin.getCoreHandler().getCustomMenuData().get(menu);
-
-                            if (customMenu != null) {
-                                Tasks.run(plugin, () -> customMenu.getMenu().open(player));
-                            } else {
-                                Utilities.log("&cThere is no menu with name &e&n" + menu + "&b &eto open for &b" + player.getName() + "&e. &c&oPlease check your configurations.");
-                            }
-                        }
-
-                        if (configItem.isCommandEnabled()) {
-                            if (plugin.getSettingsFile().getBoolean("ConsoleRunsCommands")) {
-                                for (String s : configItem.getCommand()) {
-                                    Bukkit.dispatchCommand(Bukkit.getConsoleSender(), s.replace("{player}", plugin.getBannedManager().get(player.getUniqueId()))
-                                            .replace("{target}", plugin.getBannedManager().get(player.getUniqueId()))
-                                            .replace("[Console]", "")
-                                            .replace("{executor}", player.getDisplayName()));
-                                }
-                            } else {
-                                for (String s : configItem.getCommand()) {
-                                    if (s.contains("[Console]")) {
-                                        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), s.replace("{player}", plugin.getBannedManager().get(player.getUniqueId()))
-                                                .replace("{target}", plugin.getBannedManager().get(player.getUniqueId()))
-                                                .replace("[Console]", "")
-                                                .replace("{executor}", player.getDisplayName()));
-                                    } else {
-                                        player.performCommand(s.replace("{player}", plugin.getBannedManager().get(player.getUniqueId()))
-                                                .replace("{target}", plugin.getBannedManager().get(player.getUniqueId()))
-                                                .replace("{executor}", player.getDisplayName()));
-                                    }
-                                }
-                            }
-                        }
-
-                        if (configItem.isMessageEnabled()) {
-                            player.sendMessage(plugin.getCoreHandler().translate(player,
-                                    Color.translate(configItem.getMessage()
-                                            .replace("{player}", player.getName()))));
-                        }
-                    }
-                }));
-
-                if (fillMenu) {
-                    for (int i = 0; i < size; i++) {
-                        if (Slot.hasSlot(slots, i)) continue;
-                        int slot = i;
-                        slots.add(new Slot() {
-                            @Override
-                            public ItemStack getItem(Player player) {
-                                return fillItem.toItemStack();
-                            }
-                            @Override
-                            public int getSlot() {
-                                return slot;
-                            }
-                        });
-                    }
+            @Override public ItemStack getItem(Player viewer) {
+                if (item == null) return null;
+                UnaryOperator<String> expand = text -> display(viewer, text);
+                String id = item.owner(expand);
+                if (!id.equals(owner)) {
+                    icon = item.icon(id);
+                    owner = id;
+                    skin = item.prepareSkin(id, icon);
+                    if (skin != null) setUpdateInTask(true);
                 }
-
-
-                if (!Slot.hasSlot(slots, size - 1)) {
-                    slots.add(new Slot() {
-                        @Override
-                        public ItemStack getItem(Player player) {
-                            return null;
-                        }
-
-                        @Override
-                        public int getSlot() {
-                            return size - 1;
-                        }
-                    });
+                if (skin != null && skin.isDone()) {
+                    try {
+                        Heads.finish(icon, skin);
+                    } catch (RuntimeException | LinkageError ex) {
+                        item.warn("Could not apply skin (" + ex + ")");
+                    }
+                    skin = null;
                 }
-
-                return slots;
+                return item.render(icon, expand);
             }
 
-            @Override
-            public String getName( Player player) {
-                if (title.length() <= 32) {
-                    return title.replace("{player}", plugin.getBannedManager().get(player.getUniqueId()))
-                            .replace("{target}", plugin.getBannedManager().get(player.getUniqueId()));
-                } else
-                    // Cut off the player name if the title is greater than 32 characters
-                    return title.replace("{player}", "").replace("{target}", "");
+            @Override public void onClick(Player player, int index, ClickType type) {
+                if (item == null || item == filler) return;
+                boolean console = plugin.getSettingsFile().getBoolean("ConsoleRunsCommands");
+                for (String line : item.getCommands()) {
+                    boolean asConsole = console || line.contains("[Console]");
+                    String command = line.replace("[Console]", "").trim()
+                            .replace("{player}", target).replace("{target}", target)
+                            .replace("{executor}", player.getName());
+                    if (asConsole) Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command);
+                    else player.performCommand(command);
+                }
+                if (item.getMessage() != null) {
+                    player.sendMessage(display(player, item.getMessage().replace("{player}", player.getName())));
+                }
+                if (plugin.getMenuManager().current(player) != Session.this || !isViewing(player)) return;
+                if (item.getSubmenu() != null) {
+                    plugin.getCoreHandler().find(item.getSubmenu()).getMenu(target).open(player);
+                } else if (item.isCloseMenu()) {
+                    player.closeInventory();
+                }
             }
-        };
+        }
     }
 }
-
